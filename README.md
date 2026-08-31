@@ -1,2 +1,2 @@
 # a2a-jx
-C++a
+C++ a2a for agent
