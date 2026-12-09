@@ -1,0 +1,11 @@
+{
+  "name": "a2a-cpp",
+  "version-string": "1.0.0",
+  "description": "Cross-platform A2A protocol SDK shared library",
+  "dependencies": [
+    "protobuf",
+    "grpc",
+    "sqlite3",
+    "openssl"
+  ]
+}
