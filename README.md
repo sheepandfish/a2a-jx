@@ -1,6 +1,26 @@
 # a2a-cc
 
+C++17 A2A SDK，编译成动态库。依赖由 vcpkg manifest 安装：`protobuf`、`grpc`、`sqlite3`、`openssl`。需要 CMake 3.24 或更高版本、Ninja，以及已设置的 `VCPKG_ROOT`。
 
+## Windows
+
+在已经加载 x64 Visual Studio 环境的终端里编译。可以从开始菜单打开 “x64 Native Tools Command Prompt”，也可以先执行本机的 `VsDevCmd.bat -arch=x64 -host_arch=x64`。Ninja 不会自己带上 MSVC 的头文件路径，所以必须在这个环境里执行下面两条命令。
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake
+cmake --build build
+```
+
+产物是 `build\a2a.dll`、`build\hello_agent.exe` 和 `build\a2a_tests.exe`。
+
+## Linux
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake
+cmake --build build
+```
+
+产物是 `build/liba2a.so`、`build/hello_agent` 和 `build/a2a_tests`。
 
 ## Getting started
 
