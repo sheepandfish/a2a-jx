@@ -6,6 +6,13 @@
 // which defines SendMessage as a macro that renames the A2A RPC.
 #include "windows_cleanup.hpp"
 
+#if !defined(_WIN32)
+#  include <arpa/inet.h>
+#  include <netinet/in.h>
+#  include <sys/socket.h>
+#  include <unistd.h>
+#endif
+
 #include <map>
 #include <mutex>
 #include <string>
@@ -129,29 +136,39 @@ class CaptureServer {
     return requests_;
   }
 
-  // Reserves a port that is (momentarily) closed, for connection-refused
-  // failure tests.
-  // A port that is genuinely closed: bind a raw socket to an ephemeral port,
-  // then close it. httplib::Server::bind_to_any_port cannot be used here
-  // because ~Server only closes the listen socket when the server was
-  // started, so the port would keep accepting connections and callers would
-  // block in read instead of getting a fast connection refusal.
+  // Bind an ephemeral loopback port, then close the socket so the port is
+  // genuinely refused. httplib::Server::bind_to_any_port cannot be used:
+  // ~Server only closes the listen socket when the server was started, so
+  // callers would hang in read instead of getting a fast connection refusal.
   static int DeadPort() {
-    const SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+#if defined(_WIN32)
+    const SOCKET sock = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (sock == INVALID_SOCKET) return 1;
+#else
+    const int sock = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (sock < 0) return 1;
+#endif
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
     int port = 1;
-    if (bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != SOCKET_ERROR) {
+    if (::bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
       sockaddr_in bound{};
-      int length = sizeof(bound);
-      if (getsockname(sock, reinterpret_cast<sockaddr*>(&bound), &length) != SOCKET_ERROR) {
+#if defined(_WIN32)
+      int length = static_cast<int>(sizeof(bound));
+#else
+      socklen_t length = sizeof(bound);
+#endif
+      if (::getsockname(sock, reinterpret_cast<sockaddr*>(&bound), &length) == 0) {
         port = ntohs(bound.sin_port);
       }
     }
-    closesocket(sock);
+#if defined(_WIN32)
+    ::closesocket(sock);
+#else
+    ::close(sock);
+#endif
     return port;
   }
 
