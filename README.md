@@ -1,113 +1,149 @@
 # a2a-cc
 
-C++17 A2A SDK，编译成动态库。依赖由 vcpkg manifest 安装：`protobuf`、`grpc`、`sqlite3`、`openssl`。需要 CMake 3.24 或更高版本、Ninja，以及已设置的 `VCPKG_ROOT`。
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-## Windows
+A C++17 [Agent2Agent (A2A)](https://a2a-protocol.org) protocol SDK shipped as a shared library.
+It mirrors the capabilities of the [A2A Python SDK](https://github.com/a2aproject/a2a-python)
+for building A2A clients and servers on Windows, Linux, and macOS.
 
-在已经加载 x64 Visual Studio 环境的终端里编译。可以从开始菜单打开 “x64 Native Tools Command Prompt”，也可以先执行本机的 `VsDevCmd.bat -arch=x64 -host_arch=x64`。Ninja 不会自己带上 MSVC 的头文件路径，所以必须在这个环境里执行下面两条命令。
+## Features
+
+- **Protocol support:** A2A Specification `1.0`, with a compatibility path for `0.3`
+- **Transports:** JSON-RPC, HTTP+JSON (REST), and gRPC (client and server)
+- **Agent runtime:** executor model, single-flight tasks, cancel, subscribe, and streaming (SSE)
+- **Persistence:** in-memory and SQLite task stores with optimistic concurrency
+- **Push notifications:** config CRUD, URL safety checks, and outbound delivery hooks
+- **Agent cards:** well-known card fetch, legacy field rewrite, and JWS/ES256 signing helpers
+- **Plugins:** before/after hooks for request handling and push delivery
+
+### Compatibility matrix
+
+| Spec version | Transport | Client | Server |
+| --- | --- | :---: | :---: |
+| **1.0** | JSON-RPC | yes | yes |
+| **1.0** | HTTP+JSON / REST | yes | yes |
+| **1.0** | gRPC | yes | yes |
+| **0.3** (compat) | JSON-RPC | yes | yes |
+| **0.3** (compat) | HTTP+JSON / REST | yes | yes |
+| **0.3** (compat) | gRPC | yes | yes |
+
+## Requirements
+
+- CMake 3.24 or newer
+- Ninja
+- A C++17 toolchain (MSVC, GCC, or Clang)
+- [`VCPKG_ROOT`](https://vcpkg.io/) pointing at a working [vcpkg](https://github.com/microsoft/vcpkg) checkout
+
+Dependencies are installed from the project `vcpkg.json` manifest:
+
+- `protobuf`
+- `grpc`
+- `sqlite3`
+- `openssl`
+
+## Build
+
+Configure once, then build. vcpkg installs the dependencies on the first configure.
+
+### Windows (MSVC)
+
+Use an x64 Visual Studio developer shell (for example **x64 Native Tools Command Prompt**,
+or run `VsDevCmd.bat -arch=x64 -host_arch=x64` first). Ninja needs the MSVC environment
+on `PATH`.
 
 ```bat
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake
 cmake --build build
 ```
 
-产物是 `build\a2a.dll`、`build\hello_agent.exe` 和 `build\a2a_tests.exe`。
+Artifacts:
 
-## Linux
+- `build\a2a.dll`
+- `build\hello_agent.exe`
+- `build\a2a_tests.exe`
+
+### Linux / macOS
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake
 cmake --build build
 ```
 
-产物是 `build/liba2a.so`、`build/hello_agent` 和 `build/a2a_tests`。
+Artifacts:
 
-## Getting started
+- `build/liba2a.so` (Linux) or `build/liba2a.dylib` (macOS)
+- `build/hello_agent`
+- `build/a2a_tests`
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Tests
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+The suite covers errors, util, JSON, agent cards, v0.3 compatibility, signing vectors,
+task stores, runtime semantics, client transport selection, and wire-level HTTP/gRPC.
 
-## Add your files
-
-* [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab.xpaas.lenovo.com/latc/Components/hybrid-agent-rumtime/a2a-cc.git
-git branch -M main
-git push -uf origin main
+```bat
+REM Windows — put the build output and vcpkg runtime DLLs on PATH
+set PATH=%CD%\build;%CD%\build\vcpkg_installed\x64-windows\bin;%PATH%
+build\a2a_tests.exe
 ```
 
-## Integrate with your tools
+```bash
+# Linux / macOS — put the shared library search path next to the binary
+# Adjust the vcpkg triplet (for example x64-linux, arm64-osx) if needed.
+export LD_LIBRARY_PATH="$PWD/build:$PWD/build/vcpkg_installed/x64-linux/lib:${LD_LIBRARY_PATH:-}"
+# On macOS, also set DYLD_LIBRARY_PATH the same way when required.
+./build/a2a_tests
+```
 
-* [Set up project integrations](https://gitlab.xpaas.lenovo.com/latc/Components/hybrid-agent-rumtime/a2a-cc/-/settings/integrations)
+A successful run prints `ok` and exits with status `0`.
 
-## Collaborate with your team
+## Quick start
 
-* [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+`examples/hello_agent` starts a local agent and can also act as a client.
 
-## Test and Deploy
+```bash
+# Terminal 1 — serve (default HTTP 41241, gRPC 50051)
+./build/hello_agent serve
 
-Use the built-in continuous integration in GitLab.
+# Terminal 2 — call the agent card URL
+./build/hello_agent call http://127.0.0.1:41241 world
+```
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+On Windows use `build\hello_agent.exe` with the same arguments.
 
-***
+Minimal client sketch:
 
-# Editing this README
+```cpp
+#include "a2a/a2a.hpp"
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+auto client = a2a::Client::CreateFromUrl("http://127.0.0.1:41241");
+lf::a2a::v1::SendMessageRequest request;
+request.mutable_message()->set_role(lf::a2a::v1::ROLE_USER);
+request.mutable_message()->add_parts()->set_text("world");
+client->SendMessage(request, [](const lf::a2a::v1::StreamResponse& event) {
+  // Handle message / task events.
+  return true;  // return false to stop a stream early
+});
+```
 
-## Suggestions for a good README
+Public headers live under `include/a2a/`. Start with `a2a/a2a.hpp`.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Project layout
 
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+| Path | Purpose |
+| --- | --- |
+| `include/a2a/` | Public C++ API |
+| `src/` | Library implementation |
+| `proto/` | A2A `1.0` and `0.3` protobuf definitions |
+| `examples/hello_agent/` | Sample server/client |
+| `tests/` | Unit and wire tests |
+| `third_party/` | Vendored helpers (for example cpp-httplib, googleapis stubs) |
+| `vcpkg.json` | Dependency manifest |
 
 ## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+Issues and pull requests are welcome. Please keep changes focused, follow the existing
+code style, and make sure `a2a_tests` still prints `ok` before opening a PR.
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+This project is open source under the [Apache License 2.0](LICENSE).
