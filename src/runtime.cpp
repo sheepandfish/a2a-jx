@@ -93,9 +93,24 @@ class RuntimeQueue final : public EventQueue {
       : active_(std::move(active)), apply_(std::move(apply)) {}
 
   void Enqueue(const lf::a2a::v1::StreamResponse& event) override {
-    apply_(event);
+    lf::a2a::v1::StreamResponse normalized = event;
+    // Agents may omit the identifiers on task events; stamp them from the
+    // active task so stored and delivered copies always carry them (the
+    // Python request handler does the same enrichment).
+    if (normalized.has_task()) {
+      auto* task = normalized.mutable_task();
+      if (task->id().empty()) task->set_id(active_->task_id);
+      if (task->context_id().empty()) task->set_context_id(active_->context_id);
+    } else if (normalized.has_status_update()) {
+      auto* update = normalized.mutable_status_update();
+      if (update->task_id().empty()) update->set_task_id(active_->task_id);
+    } else if (normalized.has_artifact_update()) {
+      auto* update = normalized.mutable_artifact_update();
+      if (update->task_id().empty()) update->set_task_id(active_->task_id);
+    }
+    apply_(normalized);
     std::lock_guard<std::mutex> lock(active_->mu);
-    active_->events.push_back(event);
+    active_->events.push_back(normalized);
     active_->cv.notify_all();
   }
 
@@ -155,10 +170,16 @@ bool PushUrlAllowed(const std::string& url) {
   return allowed;
 }
 
-void SendPush(const std::string& url, const std::string& body, const std::string& token) {
+void SendPush(const std::string& url, const std::string& body,
+              const lf::a2a::v1::TaskPushNotificationConfig& config) {
   const HttpUrl parsed = ParseHttpUrl(url);
   httplib::Headers headers;
-  if (!token.empty()) headers.emplace("Authorization", "Bearer " + token);
+  if (!config.token().empty()) headers.emplace("X-A2A-Notification-Token", config.token());
+  if (config.has_authentication() && !config.authentication().scheme().empty() &&
+      !config.authentication().credentials().empty()) {
+    headers.emplace("Authorization", config.authentication().scheme() + " " +
+                                         config.authentication().credentials());
+  }
   const auto send = [&](auto& client) {
     client.set_connection_timeout(2, 0);
     client.set_read_timeout(5, 0);
@@ -245,7 +266,7 @@ void Runtime::NotifyPush(const lf::a2a::v1::Task& task) {
   for (const auto& config : configs) {
     try {
       if (plugin_) plugin_->BeforePush(config.config.url(), task);
-      SendPush(config.config.url(), body, config.config.token());
+      SendPush(config.config.url(), body, config.config);
     } catch (const std::exception&) {
     }
   }
@@ -605,13 +626,16 @@ void Runtime::Subscribe(const lf::a2a::v1::SubscribeToTaskRequest& request,
     if (!store_->Get(request.id(), call, &task)) {
       throw TaskNotFoundError("Task " + request.id() + " not found");
     }
+    // A terminal task cannot be resubscribed to (nothing further to stream),
+    // matching the Python request handler.
+    if (IsTerminal(task.status().state())) {
+      throw UnsupportedOperationError("Task " + request.id() +
+                                      " is in terminal state: " +
+                                      lf::a2a::v1::TaskState_Name(task.status().state()));
+    }
     lf::a2a::v1::StreamResponse first;
     *first.mutable_task() = task;
     if (on_event && !on_event(first)) {
-      HookAfter(plugin_.get(), "SubscribeToTask", call);
-      return;
-    }
-    if (IsTerminal(task.status().state())) {
       HookAfter(plugin_.get(), "SubscribeToTask", call);
       return;
     }

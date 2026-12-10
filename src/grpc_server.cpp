@@ -43,7 +43,7 @@ grpc::Status AsStatus(const A2AError& error) {
 }
 
 void Require(const ServerCallContext& call, const std::string& expected) {
-  if (MajorMinor(call.headers.at(kVersionHeader)) != expected) {
+  if (!VersionCompatible(call.headers.at(kVersionHeader), expected)) {
     throw VersionNotSupportedError("A2A-Version is not supported for this method");
   }
 }

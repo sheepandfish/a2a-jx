@@ -46,4 +46,9 @@ std::string JsonRpcError(const std::string& id_json, const A2AError& error);
 void ApplyHistoryLength(lf::a2a::v1::Task* task, int history_length, bool set);
 std::string MajorMinor(const std::string& version);
 
+// Mirrors a2a-python utils/version_validator.py: an actual version is
+// compatible when it matches exactly or shares the expected major version.
+// Patch and minor differences are ignored ("1.1.0" matches "1.0").
+bool VersionCompatible(const std::string& actual, const std::string& expected);
+
 }  // namespace a2a
