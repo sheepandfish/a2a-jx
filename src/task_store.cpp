@@ -75,10 +75,40 @@ lf::a2a::v1::ListTasksResponse ListFrom(std::vector<lf::a2a::v1::Task> tasks,
 
   std::size_t start = 0;
   if (!request.page_token().empty()) {
-    while (start < tasks.size() && EncodeCursor(tasks[start]) != request.page_token()) {
-      ++start;
+    // Cursor format "1:<ns>:<id>" (timestamped task) or "0:<ns>:<id>". The
+    // cursor names a *position* in the sort order rather than a task lookup,
+    // so a page token stays valid when the boundary task is later updated or
+    // deleted (a2a-python #1280). Malformed tokens are rejected.
+    const std::string& token = request.page_token();
+    const auto first_colon = token.find(':');
+    const auto second_colon =
+        first_colon == std::string::npos ? std::string::npos : token.find(':', first_colon + 1);
+    bool valid = first_colon == 1 && (token[0] == '0' || token[0] == '1') &&
+                 second_colon != std::string::npos && second_colon + 1 < token.size();
+    bool cursor_has_ts = false;
+    std::int64_t cursor_ns = 0;
+    std::string cursor_id;
+    if (valid) {
+      try {
+        cursor_ns = std::stoll(token.substr(first_colon + 1, second_colon - first_colon - 1));
+      } catch (const std::exception&) {
+        valid = false;
+      }
+      cursor_has_ts = token[0] == '1';
+      cursor_id = token.substr(second_colon + 1);
     }
-    if (start < tasks.size()) ++start;
+    if (!valid) throw InvalidParamsError("invalid page token");
+    // Sort keys (has timestamp, timestamp, id) are ordered descending; the
+    // next page starts at the first task whose key sorts strictly after the
+    // cursor position.
+    const auto after_cursor = [&](const lf::a2a::v1::Task& task) {
+      const bool has = HasTimestamp(task);
+      if (has != cursor_has_ts) return !has;
+      const std::int64_t ns = TimestampNs(task);
+      if (ns != cursor_ns) return ns < cursor_ns;
+      return task.id() < cursor_id;
+    };
+    while (start < tasks.size() && !after_cursor(tasks[start])) ++start;
   }
   lf::a2a::v1::ListTasksResponse response;
   response.set_total_size(static_cast<int>(tasks.size()));
@@ -213,17 +243,18 @@ struct SqliteTaskStore::Impl {
     }
     const char* sql =
         "CREATE TABLE IF NOT EXISTS tasks ("
-        "id TEXT PRIMARY KEY,"
+        "id TEXT NOT NULL,"
         "context_id TEXT NOT NULL,"
         "kind TEXT NOT NULL DEFAULT 'task',"
-        "owner TEXT,"
+        "owner TEXT NOT NULL DEFAULT '',"
         "last_updated TEXT,"
         "status TEXT NOT NULL,"
         "artifacts TEXT,"
         "history TEXT,"
         "protocol_version TEXT,"
         "metadata TEXT,"
-        "version INTEGER NOT NULL DEFAULT 1)";
+        "version INTEGER NOT NULL DEFAULT 1,"
+        "PRIMARY KEY (id, owner))";
     char* error = nullptr;
     if (sqlite3_exec(db, sql, nullptr, nullptr, &error) != SQLITE_OK) {
       std::string message = error ? error : "sqlite schema error";

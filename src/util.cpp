@@ -147,4 +147,29 @@ std::string MajorMinor(const std::string& version) {
   return version.substr(0, second);
 }
 
+namespace {
+
+// Leading integer of a dotted version string; -1 when not parseable.
+int MajorOf(const std::string& version) {
+  const std::string head = version.substr(0, version.find('.'));
+  if (head.empty()) return -1;
+  for (char ch : head) {
+    if (ch < '0' || ch > '9') return -1;
+  }
+  try {
+    return std::stoi(head);
+  } catch (const std::exception&) {
+    return -1;
+  }
+}
+
+}  // namespace
+
+bool VersionCompatible(const std::string& actual, const std::string& expected) {
+  if (actual == expected) return true;
+  const int actual_major = MajorOf(actual);
+  const int expected_major = MajorOf(expected);
+  return actual_major >= 0 && actual_major == expected_major;
+}
+
 }  // namespace a2a

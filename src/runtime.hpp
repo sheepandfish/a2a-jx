@@ -108,6 +108,10 @@ class Runtime {
 };
 
 bool PushUrlAllowed(const std::string& url);
-void SendPush(const std::string& url, const std::string& body, const std::string& token);
+// Delivery headers mirror a2a-python BasePushNotificationSender: the token
+// travels as X-A2A-Notification-Token and authentication as
+// "Authorization: {scheme} {credentials}".
+void SendPush(const std::string& url, const std::string& body,
+              const lf::a2a::v1::TaskPushNotificationConfig& config);
 
 }  // namespace a2a

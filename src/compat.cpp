@@ -140,7 +140,11 @@ void Walk(json::Value& value, bool to_v1, bool pydantic) {
   if (value.type != json::Value::Type::Object) return;
 
   if (auto* role = value.Find(json::JsonKey("role"))) {
-    const std::string mapped = to_v1 ? RoleToV1(json::JsonText(*role)) : RoleToPydantic(json::JsonText(*role));
+    // The v0.3 proto keeps enum names ("ROLE_USER"); only the pydantic
+    // JSON-RPC flavor uses lowercase ("user").
+    std::string mapped;
+    if (to_v1 || !pydantic) mapped = RoleToV1(json::JsonText(*role));
+    else mapped = RoleToPydantic(json::JsonText(*role));
     *role = StringValue(mapped);
   }
   if (auto* state = value.Find(json::JsonKey("state"))) {
@@ -176,11 +180,17 @@ void Walk(json::Value& value, bool to_v1, bool pydantic) {
       value.Set(json::JsonKey("taskPushNotificationConfig"), *push);
       value.Erase(json::JsonKey("pushNotification"));
     } else if (auto* push = value.Find(json::JsonKey("pushNotificationConfig"))) {
-      if (!value.Find(json::JsonKey("url"))) {
+      // Only the set-params shape ({taskId, pushNotificationConfig})
+      // flattens into the v1 TaskPushNotificationConfig; elsewhere (e.g. the
+      // SendMessage configuration) the key is simply renamed.
+      if (value.Find(json::JsonKey("taskId")) && !value.Find(json::JsonKey("url"))) {
         json::Value flat = *push;
-        if (auto* task_id = value.Find(json::JsonKey("taskId"))) flat.Set(json::JsonKey("taskId"), *task_id);
+        flat.Set(json::JsonKey("taskId"), *value.Find(json::JsonKey("taskId")));
         if (auto* id = value.Find(json::JsonKey("configId"))) flat.Set(json::JsonKey("id"), *id);
         value = flat;
+      } else {
+        value.Set(json::JsonKey("taskPushNotificationConfig"), *push);
+        value.Erase(json::JsonKey("pushNotificationConfig"));
       }
     }
   } else {

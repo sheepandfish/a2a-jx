@@ -133,9 +133,44 @@ target_link_libraries(hello_agent PRIVATE a2a)
 
 file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../a2a-python/tests/utils/jcs_vectors.json" A2A_JCS_VECTORS)
 file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../a2a-python/tests/utils/signing_interop_vectors.json" A2A_SIGN_VECTORS)
-add_executable(a2a_tests tests/test_main.cpp src/json.cpp)
-target_include_directories(a2a_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+# The test suites mirror a2a-python/tests by area. Internal sources are
+# compiled into the test binary so suites can exercise non-exported helpers
+# (json/util/compat) and the in-process Runtime, the same way the Python
+# tests drive the request handler directly.
+add_executable(a2a_tests
+  tests/test_main.cpp
+  tests/test_errors.cpp
+  tests/test_util.cpp
+  tests/test_json.cpp
+  tests/test_card.cpp
+  tests/test_compat.cpp
+  tests/test_signing.cpp
+  tests/test_task_store.cpp
+  tests/test_runtime.cpp
+  tests/test_client.cpp
+  tests/test_wire.cpp
+  src/json.cpp
+  src/util.cpp
+  src/compat.cpp
+  src/runtime.cpp
+  # The gRPC stub classes are not exported from the shared library (protoc's
+  # grpc plugin has no dllexport support), so the wire tests link their own
+  # copy of the generated stubs against the library's message classes.
+  ${A2A_GENERATED_DIR}/a2a.grpc.pb.cc
+  ${A2A_GENERATED_DIR}/a2a_v0_3.grpc.pb.cc)
+target_include_directories(a2a_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cpp-httplib)
 target_link_libraries(a2a_tests PRIVATE a2a)
+if(MSVC)
+  # Same force-includes as the library: the generated sources need A2A_API,
+  # and windows.h must be pre-included with the SendMessage macro removed.
+  target_compile_options(a2a_tests PRIVATE /FIwindows_cleanup.hpp /FIa2a/export.hpp)
+endif()
+if(WIN32)
+  # Plain-HTTP httplib clients/servers in the wire tests need Winsock.
+  target_link_libraries(a2a_tests PRIVATE ws2_32)
+endif()
 target_compile_definitions(a2a_tests PRIVATE
   "A2A_JCS_VECTORS=\"${A2A_JCS_VECTORS}\""
   "A2A_SIGN_VECTORS=\"${A2A_SIGN_VECTORS}\"")

@@ -48,7 +48,7 @@ ServerCallContext CallContext(const httplib::Request& request, const std::string
 }
 
 void RequireVersion(const std::string& version, const std::string& expected) {
-  if (MajorMinor(version) != expected) {
+  if (!VersionCompatible(version, expected)) {
     throw VersionNotSupportedError("A2A-Version " + version + " is not supported for this method");
   }
 }
@@ -58,9 +58,16 @@ std::string IdJson(const json::Value& id) {
   return json::Stringify(id);
 }
 
+// httplib's set_header emplaces a duplicate; replace any previous stamp.
+void StampVersion(httplib::Response& response, const std::string& version) {
+  response.headers.erase(kVersionHeader);
+  response.set_header(kVersionHeader, version);
+}
+
 void WriteHttpError(httplib::Response& response, const A2AError& error, bool jsonrpc,
-                    const std::string& id_json) {
-  response.set_header(kVersionHeader, jsonrpc ? kProtocolVersion10 : kProtocolVersion10);
+                    const std::string& id_json, const std::string& version) {
+  StampVersion(response, MajorMinor(version) == kProtocolVersion03 ? kProtocolVersion03
+                                                                   : kProtocolVersion10);
   if (jsonrpc) {
     response.status = 200;
     response.set_content(JsonRpcError(id_json, error), "application/json");
@@ -243,7 +250,7 @@ struct HttpFront::Impl {
         extended ? ToJson(runtime->extended_card(context)) : ToJson(runtime->card());
     const std::string tag = ETag(body);
     response.set_header("ETag", tag);
-    response.set_header(kVersionHeader, kProtocolVersion10);
+    StampVersion(response, kProtocolVersion10);
     if (request.get_header_value("If-None-Match") == tag) {
       response.status = 304;
       return;
@@ -254,12 +261,13 @@ struct HttpFront::Impl {
   void Handle(const httplib::Request& request, httplib::Response& response) {
     std::string id_json = "null";
     bool jsonrpc = false;
+    std::string version = kProtocolVersion03;
     try {
       const PathParts parts = SplitPath(request.path, config.jsonrpc_path.empty() ? "/" : config.jsonrpc_path);
       ServerCallContext context = CallContext(request, parts.tenant);
-      const std::string version = context.headers[kVersionHeader];
-      response.set_header(kVersionHeader, MajorMinor(version) == kProtocolVersion03 ? kProtocolVersion03
-                                                                                   : kProtocolVersion10);
+      version = context.headers[kVersionHeader];
+      StampVersion(response, MajorMinor(version) == kProtocolVersion03 ? kProtocolVersion03
+                                                                       : kProtocolVersion10);
       if (request.method == "GET" && parts.path == kAgentCardWellKnownPath) {
         ServeCard(request, response, false);
         return;
@@ -297,7 +305,7 @@ struct HttpFront::Impl {
         const std::string v1_params = legacy ? V03ParamsToV1Json(v1_method, params) : params;
         const bool stream = v1_method == "SendStreamingMessage" || v1_method == "SubscribeToTask";
         if (stream) {
-          response.set_header(kVersionHeader, legacy ? kProtocolVersion03 : kProtocolVersion10);
+          StampVersion(response, legacy ? kProtocolVersion03 : kProtocolVersion10);
           Runtime* runtime = this->runtime;
           Stream(response, [=](httplib::DataSink& sink) {
             Invoke(*runtime, v1_method, v1_params, context, [&](const std::string& event_json) {
@@ -410,11 +418,11 @@ struct HttpFront::Impl {
       response.status = 200;
       response.set_content(result, "application/json");
     } catch (const A2AError& error) {
-      WriteHttpError(response, error, jsonrpc, id_json);
+      WriteHttpError(response, error, jsonrpc, id_json, version);
     } catch (const json::ParseError& error) {
-      WriteHttpError(response, InvalidParamsError(error.what()), jsonrpc, id_json);
+      WriteHttpError(response, InvalidParamsError(error.what()), jsonrpc, id_json, version);
     } catch (const std::exception& error) {
-      WriteHttpError(response, InternalError(error.what()), jsonrpc, id_json);
+      WriteHttpError(response, InternalError(error.what()), jsonrpc, id_json, version);
     }
   }
 };
